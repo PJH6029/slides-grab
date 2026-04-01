@@ -184,6 +184,14 @@ function normalizeSlideFilename(rawSlide, source = '`slide`') {
   return slide;
 }
 
+function normalizeDeckSupportFilename(rawFile, source = '`file`') {
+  const file = typeof rawFile === 'string' ? rawFile.trim() : '';
+  if (!file || file !== basename(file) || file === '.' || file === '..' || SLIDE_FILE_PATTERN.test(file)) {
+    throw new Error(`Missing or invalid ${source}.`);
+  }
+  return file;
+}
+
 function normalizeSlideHtml(rawHtml) {
   if (typeof rawHtml !== 'string' || rawHtml.trim() === '') {
     throw new Error('Missing or invalid `html`.');
@@ -421,24 +429,31 @@ async function startServer(opts) {
     }
   });
 
-  app.get('/slides/:file', async (req, res) => {
-    let file;
-    try {
-      file = normalizeSlideFilename(req.params.file, 'slide filename');
-    } catch {
-      return res.status(400).send('Invalid slide filename');
-    }
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
 
-    const filePath = join(slidesDirectory, file);
+  app.get('/slides/:file', async (req, res) => {
     try {
+      const file = normalizeSlideFilename(req.params.file, 'slide filename');
+      const filePath = join(slidesDirectory, file);
       const html = await readFile(filePath, 'utf-8');
       const runtimeHtml = buildSlideRuntimeHtml(html, {
         baseHref: '/slides/',
         slideFile: file,
       });
-      res.type('html').send(runtimeHtml);
+      return res.type('html').send(runtimeHtml);
     } catch {
-      res.status(404).send(`Slide not found: ${file}`);
+      // Fall through and try deck-local support files such as deck.css.
+    }
+
+    try {
+      const supportFile = normalizeDeckSupportFilename(req.params.file, 'deck support filename');
+      const filePath = join(slidesDirectory, supportFile);
+      const content = await readFile(filePath);
+      return res.type(supportFile).send(content);
+    } catch {
+      return res.status(400).send('Invalid slide filename');
     }
   });
 
